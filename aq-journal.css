@@ -31,3 +31,9 @@
 .aq-counter-help dt{font-weight:650}
 .aq-counter-help dd{margin:0 0 .65rem}
 .aq-counter-help dd:last-child{margin-bottom:0}
+
+.aq-previous-detail > summary {cursor:pointer; padding:10px 0; min-height:44px; color:#a9d0ff; font-weight:700;}
+.aq-previous-detail > summary:focus-visible {outline:2px solid #9bc7ff; outline-offset:3px;}
+
+.aq-counter-row input.aq-tally{width:100%;min-width:0;min-height:44px;margin:0;padding:4px 2px;font-size:16px;border:1px solid #6d92c3;}
+.aq-counter-row input.aq-tally:focus-visible{outline:2px solid #9bc7ff;outline-offset:2px;}

@@ -13,7 +13,7 @@
     ignored_count:'声をかけても返答がなかった回数。',
     contact_count:'お互いに連絡先を交換した回数。電話番号やLINEなど。',
     moved_count:'お互いの同意で、別の場所へ一緒に移動した回数。',
-    intimate_count:'その日に、お互いの同意のもとで性的な関係があった回数。',
+    intimate_count:'その日に、お互いの同意のもとで親密な関係に進んだ回数。',
   };
   const countKeys = Object.keys(COUNTS);
   let memoryCounts = Object.create(null);
@@ -60,14 +60,27 @@
     return parsed;
   }
   function guestSave(next) { localStorage.setItem(GUEST,JSON.stringify(next)); }
-  function msg(str) { notice=str; const node=document.querySelector('#aq-journal-status'); if(node)node.textContent=notice; }
+  function msg(str) { notice=str; const node=document.querySelector('#aq-journal-status'); if(node)node.textContent=notice;else{const top=document.querySelector('#aq-top-feedback');if(top)top.textContent=notice;} }
   function dateLabel(s) {const d=new Date(s);return Number.isNaN(+d)?'':new Intl.DateTimeFormat('ja-JP',{dateStyle:'medium',timeZone:'Asia/Tokyo'}).format(d);}
   function element(tag, text, className) {const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
   function btn(label, cb, primary=false) {const b=element('button',label,primary?'primary':'');b.type='button';b.addEventListener('click',cb);return b;}
   function linkToJournal() { tab='reflection';render();const el=document.getElementById('aq-journal');el?.scrollIntoView({block:'start'});el?.focus({preventScroll:true}); }
   function buildCounter() {
     const block=element('div',undefined,'aq-counter');
-    block.append(element('p','セッションカウンター','aq-counter-heading'));
+    const cells={};
+    let undo=null;
+    const bar=element('div',undefined,'aq-count-bar');
+    const feedback=element('p',undefined,'muted');feedback.setAttribute('role','status');feedback.className='aq-count-feedback';
+    const restore=btn('元に戻す',()=>{if(!undo||busy)return;writeCounts(undo);retrySave=null;undo=null;sync();feedback.textContent='カウントを元に戻しました。';});
+    const reset=btn('リセット',()=>{const values=countState();if(busy||!Object.values(values).some(Boolean))return;undo=values;writeCounts(Object.fromEntries(countKeys.map(k=>[k,0])));retrySave=null;sync();feedback.textContent='保存前のカウントだけを0にしました。';});
+    function sync(){
+      const values=countState();
+      for(const [k,c] of Object.entries(cells)){c.n.value=String(values[k]);c.minus.disabled=busy||values[k]===0;c.plus.disabled=busy||values[k]===999;}
+      restore.hidden=!undo;reset.disabled=busy||!Object.values(values).some(Boolean);
+    }
+    function edited(){undo=null;restore.hidden=true;reset.disabled=busy||!Object.values(countState()).some(Boolean);feedback.textContent='';}
+    const controls=element('div',undefined,'aq-count-bar-actions');controls.append(reset,restore);bar.append(element('h2','カウント','aq-counter-heading'));
+    block.append(bar,element('p','数字をタップすると直接入力できます。','muted'));
     const help=element('details',undefined,'aq-counter-help');
     const summary=element('summary','？ 項目の意味');help.append(summary);
     const definitions=document.createElement('dl');
@@ -75,32 +88,56 @@
       const name=element('dt',label);name.lang='en';
       definitions.append(name,element('dd',COUNT_HELP[key]));
     }
-    help.append(definitions);block.append(help);
+    help.append(definitions);
+    const grid=element('div',undefined,'aq-counter-grid');
+    block.append(grid,controls,feedback,help);
     for(const [k,label] of Object.entries(COUNTS)) {
       const line=element('div',undefined,'aq-counter-row');
       const name=element('span',label,'aq-counter-name');name.lang='en';
-      const n=element('output',String(countState()[k]),'aq-tally');n.setAttribute('aria-label',label+'：現在の件数');
-      const change=delta=>{if(busy)return;const values=countState();values[k]=Math.min(999,Math.max(0,values[k]+delta));writeCounts(values);retrySave=null;n.value=String(values[k]);minus.disabled=values[k]===0;plus.disabled=values[k]===999;};
+      const n=element('input',undefined,'aq-tally');n.type='text';n.inputMode='numeric';n.autocomplete='off';
+      n.dataset.aqTally=k;n.value=String(countState()[k]);n.disabled=busy;n.setAttribute('aria-label',label+'：現在の件数（直接入力）');
+
+      const change=delta=>{if(busy)return;const values=countState();values[k]=Math.min(999,Math.max(0,values[k]+delta));writeCounts(values);retrySave=null;n.value=String(values[k]);minus.disabled=values[k]===0;plus.disabled=values[k]===999;edited();};
       const minus=btn('−',()=>change(-1)),plus=btn('＋',()=>change(1),true);minus.setAttribute('aria-label',label+'を1減らす');plus.setAttribute('aria-label',label+'を1増やす');
+      n.addEventListener('focus',()=>n.select());
+      n.addEventListener('input',()=>{
+        const values=countState();if(busy){n.value=String(values[k]);return;}
+        const raw=n.value.normalize('NFKC').trim();
+        if(raw&&!/^[0-9]+$/.test(raw)){n.value=String(values[k]);return;}
+        values[k]=Math.min(999,Number(raw)||0);writeCounts(values);retrySave=null;
+        if(raw)n.value=String(values[k]);else n.value='';
+        minus.disabled=values[k]===0;plus.disabled=values[k]===999;edited();
+      });
+      n.addEventListener('blur',()=>n.value=String(countState()[k]));
+      n.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();n.blur();}});
       minus.disabled=Number(n.value)===0||busy;plus.disabled=Number(n.value)===999||busy;
-      line.append(name,minus,n,plus);block.append(line);
+      cells[k]={n,minus,plus};line.append(name,n,minus,plus);grid.append(line);
     }
-    return block;
+    sync();return block;
+  }
+  function renderCountSummary(){
+    const section=element('section',undefined,'aq-count-review');section.id='aq-count-review';
+    const values=countState();
+    section.append(element('h4','今回のカウント'));
+    const list=element('dl');
+    for(const [k,label] of Object.entries(COUNTS)){
+      const line=element('div',undefined,'aq-count-review-row');
+      const name=element('dt',label);name.lang='en';
+      line.append(name,element('dd',String(values[k])));list.append(line);
+    }
+    section.append(list);return section;
   }
   function authBox(section) {
     const actions=element('div',undefined,'aq-actions');
     if (mode==='guest') {
       section.append(element('p','ログインなしの記録はこのブラウザだけに保存。Googleにログインしても自動では移しません。','muted'));
-      const b=btn('Googleでログイン',login,true); b.disabled=!client; actions.append(b);
       if(!configured)section.append(element('p','Googleログインは運営の接続設定後に利用できます。','muted'));
     } else if (mode==='cloud') {
       section.append(element('p',isMember?'Googleログイン中。ここに保存した記録は、このアカウント本人の画面にだけ表示されます。':'ログイン済み。記録を利用するには、運営による会員登録が必要です。','muted'));
-      actions.append(btn('ログアウト',logout));
       if(!isMember)actions.append(btn('会員状態を再確認',()=>setAccount(user)));
     } else {
       section.append(element('p',mode==='error'?'ログイン・会員情報を確認できませんでした。':'Googleアカウントを確認中…','muted'));
       if(mode==='error')actions.append(btn('再読み込み',()=>location.reload()));
-      if(mode==='error'&&user)actions.append(btn('ログアウト',logout));
     }
     section.append(actions);
   }
@@ -135,82 +172,558 @@
     box.append(btn('おすすめ：'+rec.axis.title,()=>showGuide(rec.axis.id)));
     return box;
   }
+  const resourceLabels={feeling:'感情',mindset_note:'マインド',action_taken:'行動',other:'その他'};
+  function safeResourceUrl(raw){
+    if(!raw)return '';
+    try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}
+  }
+  function resourceShelves(root,shared){
+    const personal=element('section',undefined,'aq-guide-box');personal.id='aq-personal-library';
+    personal.append(element('h3','自分の資料'),element('p','自分で見つけたリンクや、学んだことを分類して保存できます。他のメンバーには表示されません。','muted'));
+    root.append(personal);
+    const cloud=mode==='cloud',n=rev,owner=user?.id,localKey=GUEST+'_resources_v1';
+    const cols='id,owner_id,scope,category,title,url,notes';
+    const privateList=element('div'), sharedList=element('div');shared.append(sharedList);personal.append(privateList);
+    const screenStatus=element('p',cloud?'資料を読み込み中…':'','muted');screenStatus.setAttribute('role','status');personal.append(screenStatus);
+    const state={busy:false,items:[],admin:false,expandedEdit:null};
+    const active=()=>n===rev;
+    const belongs=r=>cloud?r.owner_id===owner:r.scope==='private';
+    function createForm(scope,parent){
+      const toggle=element('details',undefined,'aq-previous-detail');
+      const preview=scope==='shared'?'AQ会員向けの教材を追加':'自分の資料を追加';
+      toggle.append(element('summary',preview));
+      const f=document.createElement('form');
+      const ids=['category','title','url','notes'];
+      const labels=['分類','タイトル','リンク（任意）','自分のメモ・教材の内容'];
+      const controls=ids.map((k,i)=>{
+        const id='aq-resource-'+scope+'-'+k;
+        const name=element('label',labels[i]);name.htmlFor=id;
+        const field=document.createElement(i===0?'select':i===3?'textarea':'input');field.id=id;field.name=k;
+        if(i===0)for(const [value,t] of Object.entries(resourceLabels)){const opt=element('option',t);opt.value=value;field.append(opt);}
+        if(i===1){field.maxLength=100;field.required=true;}
+        if(i===2){field.type='url';field.placeholder='https://';field.maxLength=1000;}
+        if(i===3){field.maxLength=2000;field.rows=3;}
+        f.append(name,field);return field;
+      });
+      const b=element('button','保存','primary');b.type='submit';
+      const cancel=btn('編集をやめる',()=>{editId=null;f.reset();b.textContent='保存';cancel.hidden=true;toggle.open=false;});
+      cancel.hidden=true;
+      const info=element('p',undefined,'muted');info.setAttribute('role','status');
+      f.append(element('p',scope==='shared'?'保存すると、AQ会員が閲覧できます。':'実名や第三者の連絡先は書かないようにしましょう。','muted'),b,cancel,info);toggle.append(f);parent.append(toggle);
+      let editId=null;
+      f.addEventListener('submit',async e=>{
+        e.preventDefault();if(!active()||state.busy)return;
+        const [category,title,raw,notes]=controls.map(x=>x.value.trim());
+        const url=safeResourceUrl(raw);
+        if(!title||url===null||(!url&&!notes)){info.textContent='タイトルと、HTTPSのリンクまたはメモを入力してください。';return;}
+        if(scope==='shared'&&!confirm('この教材をAQ会員に公開します。続けますか？'))return;
+        const values={category,title,url,notes}, id=editId||makeId();
+        state.busy=true;b.disabled=true;
+        try{
+          let rec={id,scope,...values};
+          if(cloud){
+            const r=editId?await client.from('aq_library_resources').update(values).eq('owner_id',owner).eq('id',id).select(cols).single():
+              await client.from('aq_library_resources').insert({...rec,owner_id:owner}).select(cols).single();
+            if(r.error||!r.data)throw Error('Resource not saved');rec=r.data;
+          }
+          const next=[rec,...state.items.filter(x=>x.id!==id)]; if(!cloud)localStorage.setItem(localKey,JSON.stringify(next));
+          if(active()){state.items=next;editId=null;f.reset();b.textContent='保存';cancel.hidden=true;info.textContent='資料を保存しました。';draw();}
+        }catch{if(active())info.textContent='保存を確認できませんでした。入力は残っています。';}
+        finally{if(active()){state.busy=false;b.disabled=false;}}
+      });
+      return r=>{editId=r.id;ids.forEach((k,i)=>controls[i].value=r[k]||'');b.textContent='変更を保存';cancel.hidden=false;toggle.open=true;controls[1].focus();};
+    }
+    let editPrivate=null,editShared=null;
+    function draw(){
+      for(const [scope,list,edit] of [['shared',sharedList,editShared],['private',privateList,editPrivate]]){
+        list.replaceChildren();
+        const show=state.items.filter(r=>r.scope===scope&&(libraryFilter==='all'||libraryFilter===r.category));
+        if(active()&&scope==='private'&&!show.length)list.append(element('p','この分類にはまだ資料がありません。','muted'));
+        for(const r of show){
+          const d=element('details',undefined,'aq-guide-card aq-previous-detail');
+          d.append(element('summary',(resourceLabels[r.category]||'その他')+'｜'+r.title));
+          if(r.notes)d.append(element('p',r.notes,'aq-note'));
+          const url=safeResourceUrl(r.url);
+          if(url){const link=element('a','資料を開く');link.href=url;link.target='_blank';link.rel='noopener noreferrer';d.append(link);}
+          if(edit&&belongs(r))d.append(btn('編集',()=>edit(r)));
+          list.append(d);
+        }
+      }
+    }
+    if(!cloud){
+      try{const r=JSON.parse(localStorage.getItem(localKey)||'[]');state.items=Array.isArray(r)?r.filter(x=>x.scope==='private'):[];}catch{}
+      editPrivate=createForm('private',personal);draw();
+    }else (async()=>{
+      try{
+        const [r,a]=await Promise.all([
+          client.from('aq_library_resources').select(cols).order('created_at',{ascending:false}).limit(200),
+          client.from('aq_resource_admins').select('user_id').eq('user_id',owner).maybeSingle()
+        ]);
+        if(r.error)throw r.error;
+        if(active()){
+          state.items=r.data||[];state.admin=Boolean(!a.error&&a.data);screenStatus.textContent='';
+          editPrivate=createForm('private',personal);
+          if(state.admin)editShared=createForm('shared',shared);
+          draw();
+        }
+      }catch{if(active())screenStatus.textContent='資料を読み込めませんでした。ページを開き直してください。';}
+    })();
+  }
   function library() {
     const root=element('section',undefined,'card aq-guide-box');root.append(element('h2','AQ資料室'));
     if(!(mode==='guest'||(mode==='cloud'&&isMember))){
       root.append(element('p','教材は会員のアカウントで利用できます。','muted'));
       root.append(btn('会員状態とログインを確認する',linkToJournal,true));return root;
     }
-    root.append(element('p','試作用のAQミニ教材。感情・マインド・行動から、いつでも読み返せます。','muted'));
+    const shared=element('section',undefined,'aq-guide-box');shared.id='aq-public-library';
+    shared.append(element('h3','AQ教材'),element('p','運営が用意した教材です。','muted'));
     const group=element('div',undefined,'aq-actions');
-    for(const [id,name] of [['all','すべて'],...GUIDE.map(g=>[g.id,g.name])]){
+    for(const [id,name] of [['all','すべて'],...Object.entries(resourceLabels)]){
       const b=btn(name,()=>{libraryFilter=id;openingGuide=null;render();document.querySelector('#aq-library-'+id)?.focus();},id===libraryFilter);
       b.id='aq-library-'+id;b.setAttribute('aria-pressed',String(id===libraryFilter));group.append(b);
     }
-    root.append(group,btn('振り返りに戻る',linkToJournal));
+    root.append(group,shared);
     for(const axis of GUIDE.filter(g=>libraryFilter==='all'||libraryFilter===g.id)){
       const d=element('details',undefined,'aq-guide-card');d.id='aq-guide-'+axis.id;d.tabIndex=-1;d.open=openingGuide===axis.id;
       d.append(element('summary',axis.name+'｜'+axis.title),element('p',axis.body),element('p','次の練習：'+axis.practice));
-      root.append(d);
+      shared.append(d);
     }
+    resourceShelves(root,shared);
+    root.append(btn('振り返りに戻る',linkToJournal));
     return root;
   }
-  function entry(row) {
+  function entry(row, readOnly=false) {
     const root=element('article',undefined,'aq-entry');
-    root.append(element('strong',row.quest_title||'自由記録'), element('p',dateLabel(row.created_at),'aq-count'));
+    root.append(element('strong',dateLabel(row.created_at)||'日付不明','aq-entry-date'));
+    if(!readOnly&&Number.isFinite(+new Date(row.created_at))){
+      const slot=element('div',undefined,'aq-saved-topic');slot.hidden=true;
+      slot.dataset.aqTopicDay=jstDateKey(row.created_at);root.append(slot);
+    }
     const savedCounts=countKeys.filter(k=>row[k]>0).map(k=>COUNTS[k]+' '+row[k]);
     if(savedCounts.length)root.append(element('p',savedCounts.join(' ／ '),'aq-count'));
     for(const [key, label] of Object.entries(FIELDS)) if(row[key])root.append(element('div',label,'aq-count'),element('p',row[key],'aq-note'));
-    root.append(btn('この記録を削除',async()=>{if(!confirm('この記録を削除しますか？'))return;await deleteEntry(row.id);}));
+    if(!readOnly)root.append(btn('この記録を削除',async()=>{if(!confirm('この記録を削除しますか？'))return;await deleteEntry(row.id);}));
     return root;
+  }
+  let historyOpen=false, historyMonth='', historyCursor=null, loadingHistory=false, deletingPeriod=false, periodNotice='';
+  const historyFields='id,quest_title,action_taken,feeling,mindset_note,next_step,created_at,approach_count,open_count,ignored_count,contact_count,moved_count,intimate_count';
+  const jstDateKey=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(d));
+  async function deleteHistoryPeriod(key, month, button, status){
+    const valid=month?/^[0-9]{4}-[0-9]{2}$/:/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+    if(deletingPeriod||!counterScope()||!valid.test(key))return;
+    const start=month?key+'-01':key;
+    const dt=new Date(start+'T00:00:00Z');
+    if(!Number.isFinite(+dt)||dt.toISOString().slice(0,10)!==start)return;
+    const end=month?new Date(Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth()+1,1)).toISOString().slice(0,10):
+      new Date(+dt+86400000).toISOString().slice(0,10);
+    const lower=new Date(start+'T00:00:00+09:00').toISOString();
+    const upper=new Date(end+'T00:00:00+09:00').toISOString();
+    const snapshot=new Date().toISOString();
+    const periodLabel=month?key.replace('-','年')+'月':dateLabel(lower);
+    const n=rev,owner=user?.id,isCloud=mode==='cloud';
+    const inRange=r=>{const t=+new Date(r.created_at);return t>=+new Date(lower)&&t<+new Date(upper)&&t<=+new Date(snapshot);};
+    const restrict=q=>q.eq('user_id',owner).gte('created_at',lower).lt('created_at',upper).lte('created_at',snapshot);
+    deletingPeriod=true;button.disabled=true;status.textContent='対象を確認中…';
+    try{
+      let total;
+      if(isCloud){
+        const r=await restrict(client.from('aq_reflections').select('id',{head:true,count:'exact'}));
+        if(r.error||!Number.isInteger(r.count))throw Error('Could not verify period count');
+        total=r.count;
+      }else total=guestRows().filter(inRange).length;
+      if(n!==rev)return;
+      if(total===0){status.textContent='この期間の記録はありません。';return;}
+      if(!confirm(periodLabel+'の振り返り '+total+'件を削除します。保存済みの記録を元には戻せません。削除しますか？')){status.textContent='削除はキャンセルしました。';return;}
+      if(n!==rev)return;
+      if(isCloud){
+        const r=await restrict(client.from('aq_reflections').delete({count:'exact'}));
+        if(r.error||!Number.isInteger(r.count))throw Error('Could not verify deletions');
+        total=r.count;rows=rows.filter(x=>!inRange(x));
+      }else guestSave(guestRows().filter(x=>!inRange(x)));
+      if(n!==rev)return;
+      historyOpen=true;periodNotice=total+'件の記録を削除しました。';deletingPeriod=false;render();
+      if(isCloud)await refresh();
+    }catch{if(n===rev)status.textContent='削除を確認できませんでした。履歴を開き直して確認してください。';}
+    finally{if(n===rev){deletingPeriod=false;button.disabled=false;}}
+  }
+  function showSavedTopic(mount,value){
+    const content=['line_1','line_2','line_3'].map(k=>typeof value?.[k]==='string'?value[k].trim():'').filter(Boolean);
+    if(!content.length)return;
+    const list=element('ul');for(const line of content)list.append(element('li',line));
+    mount.replaceChildren(element('strong','その日のお題'),list);mount.hidden=false;
+  }
+  function matchTopicsToJournal(history){
+    const slots=[...history.querySelectorAll('[data-aq-topic-day]')];
+    if(!slots.length)return;
+    if(mode==='guest'){
+      for(const slot of slots)try{showSavedTopic(slot,JSON.parse(localStorage.getItem(GUEST+'_daily_topic_'+slot.dataset.aqTopicDay)||'null'));}catch{}
+      return;
+    }
+    if(mode!=='cloud'||!isMember||!user)return;
+    const n=rev,owner=user.id;
+    const dates=[...new Set(slots.map(x=>x.dataset.aqTopicDay))];
+    const groups=[];for(let i=0;i<dates.length;i+=64)groups.push(dates.slice(i,i+64));
+    (async()=>{
+      try{
+        const result=await Promise.all(groups.map(g=>client.from('aq_daily_topics').select('topic_date,line_1,line_2,line_3').eq('user_id',owner).in('topic_date',g)));
+        if(n!==rev||!history.isConnected)return;
+        const items=new Map(result.filter(x=>!x.error).flatMap(r=>(r.data||[]).map(v=>[v.topic_date,v])));
+        for(const slot of slots)showSavedTopic(slot,items.get(slot.dataset.aqTopicDay));
+        if(result.some(x=>x.error))history.append(element('p','一部のお題を読み込めませんでした。','muted'));
+      }catch{if(n===rev&&history.isConnected)history.append(element('p','お題を読み込めませんでした。','muted'));}
+    })();
+  }
+  function addTopicToHistory(details,date){
+    const mount=element('div',undefined,'aq-saved-topic');
+    mount.hidden=true;details.append(mount);
+    const keys=['line_1','line_2','line_3'];
+    const n=rev,cloud=mode==='cloud',owner=user?.id;
+    let loaded=false,loading=false;
+    const show=value=>showSavedTopic(mount,value);
+    details.addEventListener('toggle',async()=>{
+      if(!details.open||n!==rev||loaded||loading)return;
+      if(!cloud){
+        try{show(JSON.parse(localStorage.getItem(GUEST+'_daily_topic_'+date)||'null'));}catch{}
+        loaded=true;return;
+      }
+      loading=true;
+      try{
+        const r=await client.from('aq_daily_topics').select(keys.join(',')).eq('user_id',owner).eq('topic_date',date).maybeSingle();
+        if(r.error)throw r.error;
+        if(n===rev){mount.hidden=true;show(r.data);loaded=true;}
+      }catch{if(n===rev){mount.hidden=false;mount.textContent='その日のお題を読み込めませんでした。';}}
+      finally{loading=false;}
+    });
+  }
+  function renderPastHistory(entries) {
+    const section=element('details',undefined,'aq-guide-box aq-previous-detail');section.id='aq-past-history';section.open=historyOpen;
+    section.append(element('summary','過去の日付を見る'));
+    section.addEventListener('toggle',()=>{if(section.isConnected)historyOpen=section.open;});
+    const groups=new Map();
+    for(const r of entries)if(Number.isFinite(+new Date(r.created_at))) {
+      const day=jstDateKey(r.created_at);
+      if(!groups.has(day))groups.set(day,[]);
+      groups.get(day).push(r);
+    }
+    const select=document.createElement('select');select.id='aq-history-month';select.append(element('option','すべての月'));
+    select.firstChild.value='';
+    for(const month of [...new Set([...groups.keys()].map(d=>d.slice(0,7)))].sort().reverse()){
+      const opt=element('option',month.replace('-','年')+'月');opt.value=month;select.append(opt);
+    }
+    select.value=historyMonth;if(select.selectedIndex<0)select.value='';
+    const label=element('label','月で絞り込む');label.htmlFor=select.id;section.append(label,select);
+    const status=element('p',periodNotice,'muted');status.setAttribute('role','status');
+    const monthDelete=btn('選んだ月の記録を削除',()=>void deleteHistoryPeriod(select.value,true,monthDelete,status));
+    monthDelete.classList.add('aq-period-delete');section.append(monthDelete,status);
+    const dates=element('div');section.append(dates);
+    function draw(){
+      dates.replaceChildren();monthDelete.hidden=!select.value;
+      for(const day of [...groups.keys()].sort().reverse()){
+        if(select.value&&!day.startsWith(select.value+'-'))continue;
+        const list=groups.get(day);
+        const detail=element('details',undefined,'aq-previous-detail');detail.append(element('summary',dateLabel(list[0].created_at)+'（'+list.length+'件）'));
+        addTopicToHistory(detail,day);
+        for(const r of list)detail.append(entry(r,true));
+        const dayDelete=btn('この日の記録を削除',()=>void deleteHistoryPeriod(day,false,dayDelete,status));
+        dayDelete.classList.add('aq-period-delete');detail.append(dayDelete);
+        dates.append(detail);
+      }
+      if(!dates.childElementCount)dates.append(element('p','表示する記録はありません。','muted'));
+    }
+    select.addEventListener('change',()=>{historyMonth=select.value;draw();});draw();
+    if(mode==='cloud'&&historyCursor){
+      const more=btn(loadingHistory?'読み込み中…':'もっと前の記録を読み込む',()=>{historyOpen=true;void loadOlderHistory(more,info);});
+      more.disabled=loadingHistory;const info=element('p',undefined,'muted');info.setAttribute('role','status');section.append(more,info);
+    }
+    return section;
+  }
+  async function loadOlderHistory(button,info){
+    if(loadingHistory||!historyCursor||!client||!user||!isMember)return;
+    const n=rev,owner=user.id;
+    const {id,created_at:date}=historyCursor;
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!/^[-0-9:.TtZz+]+$/.test(date)){info.textContent='古い記録の読み込みを確認できませんでした。';return;}
+    loadingHistory=true;button.disabled=true;button.textContent='読み込み中…';
+    try{
+      const r=await client.from('aq_reflections').select(historyFields).eq('user_id',owner)
+        .or('created_at.lt.'+date+',and(created_at.eq.'+date+',id.lt.'+id+')').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(100);
+      if(n!==rev)return;
+      if(r.error)throw r.error;
+      const more=r.data||[];const ids=new Set(rows.map(x=>x.id));rows=rows.concat(more.filter(x=>!ids.has(x.id)));
+      historyCursor=more.length===100?more.at(-1):null;loadingHistory=false;render();
+    }catch{if(n===rev){loadingHistory=false;button.disabled=false;button.textContent='もっと前の記録を読み込む';info.textContent='読み込めませんでした。もう一度お試しください。';}}
+  }
+  function renderDailyTopic() {
+    const box=element('section',undefined,'aq-guide-box');box.id='aq-daily-topic';
+    box.append(element('h4','今日のお題'),element('p','今日やることを一行ずつ。ひとつだけでも保存できます。','muted'));
+    const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const localKey=GUEST+'_daily_topic_'+date;
+    const keys=['line_1','line_2','line_3'];
+    const n=rev, owner=user?.id, isCloud=mode==='cloud';
+    const ownerQuery=()=>client.from('aq_daily_topics');
+    const form=document.createElement('form'); const inputs=[];
+    for(const [i,k] of keys.entries()) {
+      const label=element('label',(i+1)+'行目');label.htmlFor='aq-topic-'+k;
+      const input=document.createElement('input');input.id=label.htmlFor;input.name=k;input.type='text';input.maxLength=80;
+      if(i===0)input.placeholder='例：相手が話し終わるまで待つ';
+      label.className='aq-count';inputs.push(input);form.append(label,input);
+    }
+    const button=element('button','お題を保存','primary');button.type='submit';
+    const status=element('p',undefined,'muted');status.setAttribute('role','status');
+    form.append(button,status);box.append(form);
+    const disable=value=>{button.disabled=value;for(const input of inputs)input.disabled=value;};
+    const setValues=val=>keys.forEach((k,i)=>inputs[i].value=val?.[k]||'');
+    const active=()=>n===rev;
+    if(isCloud) {
+      disable(true);status.textContent='お題を読み込み中…';
+      (async()=>{
+        try {
+          const r=await ownerQuery().select(keys.join(',')).eq('user_id',owner).eq('topic_date',date).maybeSingle();
+          if(r.error)throw r.error;
+          if(active()){setValues(r.data);status.textContent='';disable(false);}
+        } catch {if(active())status.textContent='お題を読み込めませんでした。ページを開き直してください。';}
+      })();
+    } else {try{setValues(JSON.parse(localStorage.getItem(localKey)||'{}'));}catch{}}
+    form.addEventListener('submit',async e=>{
+      e.preventDefault(); if(!active()||button.disabled)return;
+      const value=Object.fromEntries(keys.map((k,i)=>[k,inputs[i].value.trim()]));
+      disable(true);status.textContent='保存中…';
+      try {
+        if(isCloud){
+          const r=await ownerQuery().upsert({user_id:owner,topic_date:date,...value},{onConflict:'user_id,topic_date'}).select(keys.join(',')).single();
+          if(r.error||!r.data)throw new Error('Topic not saved');
+        }else{localStorage.setItem(localKey,JSON.stringify(value));}
+        if(active()){setValues(value);status.textContent=isCloud?'今日のお題を保存しました。':'このブラウザに保存しました。';}
+      }catch{if(active())status.textContent='保存できませんでした。入力は残っています。';}
+      finally{if(active())disable(false);}
+    });
+    return box;
+  }
+  function renderPersonalQuest(q) {
+    const box=element('section',undefined,'aq-guide-box');box.id='aq-personal-quest';
+    box.append(element('p','今週の課題','aq-count'));
+    const headline=element('h3','自分の課題を設定');const dates=element('p',undefined,'aq-count');const body=element('p','期間と、取り組みたい内容を選べます。','aq-note'); dates.hidden=true;
+    box.append(headline,dates,body);
+    if(!counterScope())return box;
+    const details=element('details',undefined,'aq-previous-detail');details.append(element('summary','課題と期間を変更'));
+    const form=document.createElement('form');
+    const n=rev,owner=user?.id, cloud=mode==='cloud', localKey=GUEST+'_personal_quest_v1';
+    const keys=['starts_on','ends_on','body'], labels=['開始日','終了日','課題の内容'];
+    const controls=keys.map((k,i)=>{
+      const label=element('label',labels[i]);label.htmlFor='aq-quest-'+k;
+      const field=document.createElement(i===2?'textarea':'input');field.id=label.htmlFor;field.name=k;field.required=true;
+      if(i===2){field.maxLength=300;field.rows=2;field.placeholder='例：相手が話し終わるまで待つ';}
+      else field.type='date';
+      form.append(label,field);return field;
+    });
+    const save=element('button','課題を保存','primary');save.type='submit';const status=element('p',undefined,'muted');status.setAttribute('role','status');
+    form.append(save,status);details.append(form);box.append(details);
+    const endDefault=jstDateKey(new Date(Date.parse(q.week+'T00:00:00+09:00')+6*86400000));
+    const apply=val=>{
+      const parts=[val?.starts_on||q.week,val?.ends_on||endDefault,val?.body||''];
+      controls.forEach((field,i)=>field.value=parts[i]);controls[1].min=parts[0];
+      if(val?.body){headline.textContent='自分の課題';dates.hidden=false;dates.textContent=parts[0]+' 〜 '+parts[1];body.textContent=val.body;}
+    };
+    controls[0].addEventListener('change',()=>controls[1].min=controls[0].value);
+    const disable=b=>{save.disabled=b;for(const field of controls)field.disabled=b;};
+    const active=()=>n===rev;
+    apply(null);
+    if(cloud){
+      disable(true);status.textContent='課題を読み込み中…';
+      (async()=>{try{
+        const r=await client.from('aq_personal_quests').select(keys.join(',')).eq('user_id',owner).maybeSingle();
+        if(r.error)throw r.error;
+        if(active()){apply(r.data);status.textContent='';disable(false);}
+      }catch{if(active())status.textContent='課題を読み込めませんでした。ページを開き直してください。';}})();
+    }else{try{apply(JSON.parse(localStorage.getItem(localKey)||'null'));}catch{}}
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(!active()||save.disabled)return;
+      const [starts_on,ends_on,raw]=controls.map(x=>x.value);
+      const val={starts_on,ends_on,body:raw.trim()};
+      if(!starts_on||!ends_on||ends_on<starts_on){status.textContent='終了日は開始日以降にしてください。';return;}
+      if(!val.body){status.textContent='課題の内容を入力してください。';return;}
+      disable(true);status.textContent='保存中…';
+      try{
+        if(cloud){
+          const r=await client.from('aq_personal_quests').upsert({user_id:owner,...val},{onConflict:'user_id'}).select(keys.join(',')).single();
+          if(r.error||!r.data)throw new Error('Quest not saved');
+        }else localStorage.setItem(localKey,JSON.stringify(val));
+        if(active()){apply(val);status.textContent='課題を保存しました。';}
+      }catch{if(active())status.textContent='保存できませんでした。入力は残っています。';}
+      finally{if(active())disable(false);}
+    });
+    return box;
+  }
+  const aqEditorialCategories={practice:'会話・恋愛',mind:'マインド',body:'ボディメイク',future:'将来設計',news:'お知らせ'};
+  const aqSample={category:'practice',title:'今日は、相手が話し終わるまで待つ',body:'次に話す言葉を考える前に、まず相手の話を最後まで聞く。会話のあと、自分はどう感じたか一言だけ残してみよう。',topic:'相手が話し終わるまで待つ'};
+  function goSection(which){tab=which;render();document.getElementById('app')?.scrollIntoView({block:'start'});}
+  function buildAqEditorial(offerTopic){
+    const area=element('div',undefined,'aq-editorial');
+    const hero=element('section',undefined,'aq-news-card');hero.id='aq-today-feature';
+    const guide=element('details',undefined,'aq-guide-box aq-previous-detail');guide.append(element('summary','過去の記事を見る'));
+    const archive=element('div');guide.append(archive);area.append(hero,guide);
+    const n=rev,owner=user?.id,member=mode==='cloud'&&isMember;
+    const cols='id,category,title,body,topic,published_at,owner_id,created_at';
+    const state={items:[],featured:null,extra:null,loaded:false,admin:false,busy:false};
+    const active=()=>n===rev;
+    const updateHero=(article,isSample=false)=>{
+      hero.replaceChildren(element('p','TODAY IN AQ','aq-editorial-kicker'),element('h2','今日のAQ'));
+      hero.append(element('p',isSample?'サンプル':(aqEditorialCategories[article.category]||'AQ')+' ・ '+dateLabel(article.published_at),'aq-editorial-tag'));
+      hero.append(element('h3',article.title,'aq-editorial-title'),element('p',article.body,'aq-note'));
+      if(offerTopic&&article.topic)hero.append(btn('今日のお題に入れる',()=>offerTopic(article.topic),true));
+      if(isSample&&!member)hero.append(element('p','運営の記事はAQの会員がログインして読めます。','muted'));
+    };
+    const list=()=>client.from('aq_news_posts');
+    const renderArchive=()=>{
+      const articles=state.items.filter(a=>a.published_at);
+      const shown=state.extra||articles.find(a=>a.id===state.featured)||articles[0];
+      updateHero(shown||aqSample,!shown);
+      archive.replaceChildren();
+      if(!articles.length){archive.append(element('p',member?(state.loaded?'公開した記事はまだありません。':'記事を読み込み中…'):'会員がログインすると読めます。','muted'));return;}
+      for(const a of articles){
+        const item=element('details',undefined,'aq-guide-card aq-previous-detail');
+        item.append(element('summary',dateLabel(a.published_at)+'｜'+a.title),element('p',a.body,'aq-note'));
+        if(offerTopic&&a.topic)item.append(btn('この記事のお題を使う',()=>offerTopic(a.topic)));
+        archive.append(item);
+      }
+    };
+    const editor=element('details',undefined,'aq-guide-box aq-previous-detail');
+    editor.append(element('summary','運営用：記事を編集'));
+    const status=element('p',undefined,'muted');status.setAttribute('role','status');
+    let editorList, resetEditor=()=>{};
+    const actions=(kind,a)=>btn(kind,async()=>{
+      if(!active()||state.busy)return;
+      const publishing=kind==='会員向けに公開',withdrawing=kind==='公開を取り下げる',feature=kind==='今日のAQに載せる';
+      const question=publishing?'この記事をAQ会員が読めるようにしますか？':withdrawing?'この記事を会員向けの記事一覧から取り下げますか？':'この公開済みの記事をホームに載せますか？';
+      if(!confirm(question))return;
+      state.busy=true;
+      try{
+        if(feature){
+          const r=await client.from('aq_news_feature').upsert({slot:'home',post_id:a.id},{onConflict:'slot'}).select('post_id').single();
+          if(r.error||!r.data)throw Error();state.featured=a.id;state.extra=null;
+        }else{
+          const r=await list().update({published_at:publishing?new Date().toISOString():null}).eq('owner_id',owner).eq('id',a.id).select(cols).single();
+          if(r.error||!r.data)throw Error();state.items=state.items.map(v=>v.id===a.id?r.data:v);if(withdrawing&&state.featured===a.id){state.featured=null;state.extra=null;}
+        }
+        if(active()){status.textContent=publishing?'会員向けに公開しました。':withdrawing?'公開を取り下げました。':'ホームに載せました。';renderArchive();renderEditorList();}
+      }catch{if(active())status.textContent='変更できませんでした。もう一度お試しください。';}
+      finally{if(active())state.busy=false;}
+    });
+    const renderEditorList=()=>{
+      if(!editorList)return;
+      editorList.replaceChildren();
+      for(const a of state.items.filter(a=>a.owner_id===owner)){
+        const r=element('article',undefined,'aq-entry');
+        r.append(element('strong',a.title),element('p',a.published_at?(a.id===state.featured?'公開中・ホームに表示中':'公開中'):'下書き・非公開','aq-count'));
+        r.append(btn('編集',()=>resetEditor(a)));
+        if(a.published_at){r.append(actions('今日のAQに載せる',a),actions('公開を取り下げる',a));}
+        else r.append(actions('会員向けに公開',a));
+        editorList.append(r);
+      }
+    };
+    const showEditor=()=>{
+      const f=document.createElement('form');
+      const fields=[];
+      const names=['カテゴリ','タイトル','記事本文','試してほしいこと（任意）'];
+      const keys=['category','title','body','topic'];
+      for(let i=0;i<names.length;i++){
+        const c=document.createElement(i===0?'select':i===2?'textarea':'input');c.id='aq-news-'+keys[i];
+        const label=element('label',names[i]);label.htmlFor=c.id;
+        if(i===0)for(const [k,name] of Object.entries(aqEditorialCategories)){const o=element('option',name);o.value=k;c.append(o);}
+        else c.maxLength=[0,100,6000,80][i];
+        if(i===1||i===2)c.required=true;
+        if(i===2)c.rows=8;
+        fields.push(c);f.append(label,c);
+      }
+      let edit=null;
+      const save=element('button','下書きを保存','primary');save.type='submit';
+      const cancel=btn('新しい記事を書く',()=>resetEditor(null));
+      resetEditor=a=>{edit=a||null;f.reset();if(a)fields.forEach((c,i)=>c.value=a[keys[i]]||'');save.textContent=a?.published_at?'公開中の記事を更新':edit?'下書きを更新':'下書きを保存';};
+      f.append(save,cancel,status);editorList=element('div');editor.append(f,editorList);area.append(editor);
+      f.addEventListener('submit',async e=>{
+        e.preventDefault();if(!active()||state.busy)return;
+        const [category,title,body,topic]=fields.map(x=>x.value.trim());if(!title||!body)return;
+        if(edit?.published_at&&!confirm('変更後の内容がAQ会員に表示されます。更新しますか？'))return;
+        const data={category,title,body,topic};state.busy=true;save.disabled=true;
+        try{
+          const r=edit?await list().update(data).eq('owner_id',owner).eq('id',edit.id).select(cols).single():await list().insert({...data,id:makeId(),owner_id:owner}).select(cols).single();
+          if(r.error||!r.data)throw Error();
+          if(active()){const published=Boolean(r.data.published_at);state.items=[r.data,...state.items.filter(a=>a.id!==r.data.id)];if(state.extra?.id===r.data.id)state.extra=r.data;status.textContent=published?'記事を更新しました。':'下書きを保存しました。まだ公開されていません。';resetEditor(null);renderArchive();renderEditorList();}
+        }catch{if(active())status.textContent='保存を確認できませんでした。入力は残っています。';}
+        finally{if(active()){state.busy=false;save.disabled=false;}}
+      });
+      renderEditorList();
+    };
+    renderArchive();
+    if(member)(async()=>{
+      try{
+        const [rs,ft,adm]=await Promise.all([list().select(cols).order('created_at',{ascending:false}).limit(80),client.from('aq_news_feature').select('post_id').eq('slot','home').maybeSingle(),client.from('aq_resource_admins').select('user_id').eq('user_id',owner).maybeSingle()]);
+        if(rs.error||ft.error)throw Error();
+        if(!active())return;
+        state.items=rs.data||[];state.featured=ft.data?.post_id||null;
+        if(state.featured&&!state.items.some(a=>a.id===state.featured)){
+          const older=await list().select(cols).eq('id',state.featured).maybeSingle();if(older.data?.published_at)state.extra=older.data;
+        }
+        if(!active())return;
+        state.loaded=true;state.admin=Boolean(!adm.error&&adm.data);renderArchive();if(state.admin)showEditor();
+      }catch{if(active())archive.replaceChildren(element('p','記事を読み込めませんでした。ページを開き直してください。','muted'));}
+    })();
+    return area;
   }
   function renderJournalSection(onHome=false) {
     const s=element('section',undefined,'card aq-journal');s.id='aq-journal';s.tabIndex=-1;
     const q=currentQuest();
     if(onHome) {
-      s.append(element('h3','今日の記録'),element('p',dateLabel(new Date()),'aq-count'),
-        element('p','今日の回数や、気づいたことを一つ。数字だけでも記録できます。','muted'));
-      if(counterScope())s.append(buildCounter());
-      s.append(btn('記録・振り返りへ',linkToJournal,true));
+      s.classList.add('aq-home');
+      const topicFold=element('details',undefined,'aq-guide-box aq-previous-detail');topicFold.append(element('summary','自分の今日のお題'));
+      const topicBox=counterScope()?renderDailyTopic():null;
+      const topicFeedback=element('p',undefined,'muted');topicFeedback.setAttribute('role','status');
+      if(topicBox)topicFold.append(topicFeedback,topicBox);
+      const offerTopic=topicBox?(text)=>{
+        topicFold.open=true;
+        const inputs=[...topicBox.querySelectorAll('input')];const save=topicBox.querySelector('button');
+        if(save.disabled){topicFeedback.textContent='お題の読み込みが終わってから、もう一度押してください。';return;}
+        const input=inputs.find(i=>!i.value.trim());
+        if(inputs.some(i=>i.value.trim()===text.trim()))topicFeedback.textContent='同じお題が入力済みです。';
+        else if(!input)topicFeedback.textContent='3行が埋まっています。既存のお題は上書きしません。';
+        else {input.value=text.slice(0,80);input.focus();topicFeedback.textContent='空いていた行に入れました。「お題を保存」で確定できます。';}
+        topicFold.scrollIntoView({block:'center'});
+      }:null;
+      s.append(buildAqEditorial(offerTopic));
+      const shortcuts=element('section',undefined,'aq-home-shortcuts');
+      shortcuts.append(btn('カウントを開く',()=>goSection('counter'),true),btn('記録・振り返りへ',linkToJournal),btn('ゴール設定を見る',()=>goSection('goals')));
+      s.append(shortcuts);if(topicBox)s.append(topicFold);
       if(counterScope()){
         const entries=mode==='cloud'?rows:readDeviceRows();
-        const jstDay=d=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(d));
-        const today=jstDay(new Date());
-        const forToday=entries.filter(r=>Number.isFinite(+new Date(r.created_at)) && jstDay(r.created_at)===today);
-        const memoKeys=['action_taken','feeling','mindset_note','next_step'];
-        const memoText=r=>memoKeys.map(k=>typeof r[k]==='string'?r[k].trim().replace(/\s+/g,' '):'').find(Boolean)||'';
-        const currentMemo=forToday.find(r=>memoText(r));
-        const todayMemo=element('section',undefined,'aq-guide-box');todayMemo.id='aq-today-memo';
-        todayMemo.append(element('h4','今日のひとこと'));
-        if(currentMemo){
-          const chars=Array.from(memoText(currentMemo));
-          todayMemo.append(element('p',chars.length>90?chars.slice(0,90).join('')+'…':chars.join(''),'aq-note'));
-        }else{
-          todayMemo.append(element('p',forToday.length?'今日は回数のみ保存済み。文章のメモはまだありません。':'今日まだメモはありません。「記録・振り返りへ」から書くとここに出ます。','muted'));
-        }
-        s.append(todayMemo);
-        const earlier=entries.find(r=>Number.isFinite(+new Date(r.created_at)) && jstDay(r.created_at)<today);
+        const latest=entries.find(r=>Number.isFinite(+new Date(r.created_at)));
         const previous=element('section',undefined,'aq-guide-box');previous.id='aq-previous';
-        previous.append(element('h3','前回の振り返り'));
-        if(earlier){
-          previous.append(element('p',dateLabel(earlier.created_at),'aq-count'));
-          if(earlier.next_step)previous.append(element('strong','次に試すこと'),element('p',earlier.next_step,'aq-note'));
-          const tally=countKeys.filter(k=>earlier[k]>0).map(k=>COUNTS[k]+' '+earlier[k]);
-          if(tally.length)previous.append(element('p',tally.join(' ／ '),'aq-count'));
-          for(const [k,label] of [['feeling','感情'],['mindset_note','マインド'],['action_taken','行動']])
-            if(earlier[k])previous.append(element('strong',label),element('p',earlier[k],'aq-note'));
-          previous.append(btn('記録の履歴を見る',()=>{linkToJournal();document.getElementById('aq-journal-history')?.scrollIntoView({block:'start'});}));
-        }else previous.append(element('p','今日より前の記録はまだありません。記録が増えると、ここで前回の結果を確認できます。','muted'));
-        s.append(previous);
+        previous.append(element('h3','前回の振り返り'),element('p','日付をタップすると、最後に保存した記録が開きます。','muted'));
+        if(latest){
+          const details=element('details',undefined,'aq-previous-detail');
+          details.append(element('summary',dateLabel(latest.created_at)));
+          addTopicToHistory(details,jstDateKey(latest.created_at));
+          const tally=countKeys.filter(k=>latest[k]>0).map(k=>COUNTS[k]+' '+latest[k]);
+          if(tally.length)details.append(element('p',tally.join(' ／ '),'aq-count'));
+          for(const [k,label] of [['action_taken','行動'],['feeling','感情'],['mindset_note','マインド'],['next_step','次に試すこと']])
+            if(typeof latest[k]==='string' && latest[k].trim())details.append(element('strong',label),element('p',latest[k],'aq-note'));
+          details.append(btn('記録の履歴を見る',()=>{linkToJournal();document.getElementById('aq-journal-history')?.scrollIntoView({block:'start'});}));
+          previous.append(details);
+        }else previous.append(element('p','記録を保存すると、ここで見返せます。','muted'));
+        s.append(previous,renderPastHistory(entries));
       }
-      const weekly=element('section',undefined,'aq-guide-box');
-      weekly.append(element('h3','今週のクエスト'),element('p',q.week+'（月）から','aq-count'),element('p',q.title),element('p',q.action,'muted'));s.append(weekly);
+      const guide=element('details',undefined,'aq-guide-box aq-previous-detail');
+      guide.append(element('summary','初めての人へ：使い方とルール'),
+        element('p','「今日のAQ」を読んで、試すことをひとつ選ぶ。活動中はカウント、終わったら振り返りに残す。'),
+        element('p','相手の意思と境界線を尊重し、断られたらそこで切り上げる。記録に実名や連絡先を書かない。'),
+        element('p','個人の記録は他の会員に表示されません。教材は資料室からいつでも読めます。','muted'),
+        btn('資料室を開く',()=>goSection('library')));
+      const weekly=element('details',undefined,'aq-guide-box aq-previous-detail');weekly.append(element('summary','今週の課題'),renderPersonalQuest(q));
+      s.append(weekly,guide);
       return s;
     }
-    s.append(element('h3','30秒のクエスト記録'));authBox(s);
+    s.append(element('h3','今日のクエスト記録'));authBox(s);
     const status=element('p',notice);status.id='aq-journal-status';status.setAttribute('role','status');s.append(status);
     if(!(mode==='guest'||(mode==='cloud'&&isMember)))return s;
-    s.append(element('hr',undefined,'aq-divider'),element('strong',q.title),element('p',q.action,'muted'),buildCounter());
+    s.append(element('hr',undefined,'aq-divider'),renderCountSummary());
     const f=document.createElement('form');f.id='aq-journal-form';
     for(const [k,label] of Object.entries(FIELDS)) {
       const l=element('label',label+'（任意）');l.htmlFor='aq-'+k;
@@ -222,33 +735,143 @@
     f.append(safe,submit);f.addEventListener('submit',async(e)=>{e.preventDefault();await saveEntry(q,submit);});s.append(f);
     const h=element('div',undefined,'aq-history');h.id='aq-journal-history';
     const listed=mode==='cloud'?rows:readDeviceRows();
-    s.append(guidance(listed));
     h.append(element('h3','記録の履歴'));if(!listed.length)h.append(element('p','保存した記録がここに並びます。','muted'));
     for(const row of listed)h.append(entry(row));
-    if(mode==='cloud')h.append(element('p','直近100件。必要なら「履歴を再読み込み」で更新できます。','aq-count'),btn('履歴を再読み込み',()=>refresh(true)));
+    matchTopicsToJournal(h);
+    if(mode==='cloud')h.append(element('p','古い記録を追加で見るには、ホームの「過去の日付を見る」を開いてください。','aq-count'),btn('履歴を再読み込み',()=>refresh(true)));
     s.append(h);return s;
   }
   function readDeviceRows() { try{return guestRows();}catch{notice='このブラウザの記録を読み込めません。上書きはしていません。';const n=document.querySelector('#aq-journal-status');if(n)n.textContent=notice;return [];} }
+  function renderGoalSettings(){
+    const root=element('section',undefined,'card aq-journal');root.id='aq-goals';
+    root.append(element('h2','ゴール設定'));
+    const cloud=mode==='cloud',scope=counterScope(),n=rev,owner=user?.id;
+    if(!scope){authBox(root);return root;}
+    const key=GUEST+'_goals_v1', fields='id,kind,body,due_on,done';
+    const active=()=>n===rev;
+    const now=jstDateKey(new Date()), [year,month,day]=now.split('-').map(Number), current=now.slice(0,7);
+    const iso=date=>date.toISOString().slice(0,10);
+    const endOfMonth=iso(new Date(Date.UTC(year,month,0)));
+    const plusMonths=n=>{
+      const target=new Date(Date.UTC(year,month-1+n,1));
+      const max=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+      target.setUTCDate(Math.min(day,max));return iso(target);
+    };
+    const weekly=renderPersonalQuest(currentQuest());
+    weekly.firstElementChild.textContent='今週の目標';root.append(weekly);
+    let items=[],busy=false,loaded=!cloud;
+    const collections={};
+    for(const [kind,title] of [['month','今月の目標'],['dated','期限を自分で決める目標']]){
+      const section=element('section',undefined,'aq-guide-box');section.append(element('h3',title));
+      const form=document.createElement('form');let due;
+      if(kind==='month')section.append(element('p',current.replace('-','年')+'月末（'+endOfMonth+'）まで','aq-count'));
+      else {
+        const quick=document.createElement('select');quick.id='aq-goal-quick';const prompt=element('option','自分で日付を指定');prompt.value='';quick.append(prompt);
+        for(const [text,offset] of [['1か月後',1],['3か月後',3],['1年後',12],['10年後',120]]){
+          const o=element('option',text);o.value=String(offset);quick.append(o);
+        }
+        const ql=element('label','期間の目安');ql.htmlFor=quick.id;form.append(ql,quick);
+        due=document.createElement('input');due.id='aq-goal-due';due.type='date';due.required=true;due.min=now;
+        quick.addEventListener('change',()=>{if(quick.value)due.value=plusMonths(Number(quick.value));});
+        due.addEventListener('input',()=>quick.value='');
+        const dl=element('label','期限');dl.htmlFor=due.id;form.append(dl,due);
+      }
+      const label=element('label','目標の内容');const body=document.createElement('textarea');body.id='aq-goal-'+kind;label.htmlFor=body.id;
+      body.rows=2;body.required=true;body.maxLength=300;form.append(label,body);
+      const save=element('button','目標を追加','primary');save.type='submit';save.disabled=!loaded;
+      const status=element('p',loaded?'':'目標を読み込み中…','muted');status.setAttribute('role','status');
+      const list=element('div');form.append(save,status);section.append(form,list);root.append(section);
+      collections[kind]={list,save,status};
+      form.addEventListener('submit',async e=>{
+        e.preventDefault();if(!active()||busy||!loaded)return;
+        const due_on=due?due.value:endOfMonth, text=body.value.trim();
+        if(!text||!due_on||due_on<now){status.textContent='目標と、今日以降の期限を入力してください。';return;}
+        const record={id:makeId(),kind,body:text,due_on,done:false};busy=true;save.disabled=true;
+        try{
+          if(cloud){const r=await client.from('aq_personal_goals').insert({...record,user_id:owner}).select(fields).single();if(r.error||!r.data)throw Error('Goal not saved');items.push(r.data);}
+          else{items.push(record);try{localStorage.setItem(key,JSON.stringify(items));}catch(e){items.pop();throw e;}}
+          if(active()){body.value='';status.textContent='目標を追加しました。';draw();}
+        }catch{if(active())status.textContent='保存できませんでした。入力は残っています。';}
+        finally{if(active()){busy=false;save.disabled=false;}}
+      });
+    }
+    function draw(){
+      for(const [kind,{list,status}] of Object.entries(collections)){
+        list.replaceChildren();
+        const ordered=items.filter(x=>x.kind===kind).sort((a,b)=>a.due_on.localeCompare(b.due_on));
+        const old=element('details',undefined,'aq-previous-detail');old.append(element('summary','以前の月の目標'));
+        for(const item of ordered){
+          const row=element('article',undefined,'aq-entry');row.append(element('p',item.due_on+' まで','aq-count'),element('p',item.body,'aq-note'));
+          const cb=document.createElement('input');cb.type='checkbox';cb.checked=item.done;cb.className='aq-goal-done';
+          const label=element('label');label.append(cb,document.createTextNode(' 達成済み'));row.append(label);
+          cb.addEventListener('change',async()=>{
+            if(!active()||busy){cb.checked=item.done;return;}busy=true;cb.disabled=true;const next=cb.checked;
+            try{
+              if(cloud){const r=await client.from('aq_personal_goals').update({done:next}).eq('user_id',owner).eq('id',item.id).select('done').single();if(r.error||!r.data)throw Error('Goal not updated');}
+              const before=item.done; item.done=next;
+              if(!cloud)try{localStorage.setItem(key,JSON.stringify(items));}catch(e){item.done=before;throw e;}
+              if(active())status.textContent='目標を更新しました。';
+            }catch{if(active()){cb.checked=item.done;status.textContent='更新を確認できませんでした。';}}
+            finally{if(active()){busy=false;cb.disabled=false;}}
+          });
+          if(kind==='month'&&!item.due_on.startsWith(current+'-'))old.append(row);else list.append(row);
+        }
+        if(old.childElementCount>1)list.append(old);
+      }
+    }
+    if(!cloud&&Array.isArray(db.goals)&&db.goals.length){
+      const old=element('details',undefined,'aq-guide-box aq-previous-detail');old.append(element('summary','このブラウザに保存した以前の目標'));
+      for(const g of db.goals)old.append(element('p',(g.done?'達成：':'')+(g.title||g.text||g.goal||''),'aq-note'));
+      root.append(old);
+    }
+    if(cloud)(async()=>{try{
+      const r=await client.from('aq_personal_goals').select(fields).eq('user_id',owner).order('due_on',{ascending:true});
+      if(r.error)throw r.error;
+      if(active()){items=r.data||[];loaded=true;for(const c of Object.values(collections)){c.save.disabled=false;c.status.textContent='';}draw();}
+    }catch{if(active())for(const c of Object.values(collections))c.status.textContent='目標を読み込めませんでした。ページを開き直してください。';}})();
+    else {try{const stored=JSON.parse(localStorage.getItem(key)||'[]');items=Array.isArray(stored)?stored:[];}catch{}draw();}
+    return root;
+  }
+  function renderTopAuth(){
+    const nav=document.getElementById('nav');const feedback=document.getElementById('aq-top-feedback');
+    if(!nav)return;const top=element('span');top.id='aq-top-auth';nav.append(top);
+    if(feedback)feedback.textContent='';
+    if(user){top.append(btn('ログアウト',logout));return;}
+    if(configured&&mode==='guest'){
+      const loginBtn=btn('Googleでログイン',login,true);loginBtn.disabled=!client;top.append(loginBtn);
+    }else if(configured&&mode==='starting')top.append(element('span','確認中…','muted'));
+  }
   const previousRender=render;
   render=function() {
-    previousRender();
+    const nav=document.getElementById('nav');const menuScroll=nav?.scrollLeft||0;
+    previousRender();renderTopAuth();if(nav)nav.scrollLeft=menuScroll;
     const main=document.getElementById('app');
     if(tab==='home')main.prepend(renderJournalSection(true));
-    if(tab==='reflection')main.prepend(renderJournalSection());
+    if(tab==='reflection'){
+      if(mode!=='guest')main.querySelector('#aq-legacy-reflections')?.remove();
+      main.prepend(renderJournalSection());
+    }
     if(tab==='library')main.replaceChildren(library());
+    if(tab==='goals')main.replaceChildren(renderGoalSettings());
+    if(tab==='counter'){
+      const own=element('section',undefined,'card aq-journal');
+      if(counterScope())own.append(buildCounter());
+      else{own.append(element('h2','カウント'));authBox(own);}
+      main.replaceChildren(own);
+    }
   };
   async function refresh(showNotice=false) {
     if(!client||!user||!isMember)return;
     const n=rev, owner=user.id;
     try {
-      const ret=await client.from('aq_reflections').select('id,quest_title,action_taken,feeling,mindset_note,next_step,created_at,approach_count,open_count,ignored_count,contact_count,moved_count,intimate_count').eq('user_id',owner).order('created_at',{ascending:false}).limit(100);
+      const ret=await client.from('aq_reflections').select(historyFields).eq('user_id',owner).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(100);
       if(n!==rev||user?.id!==owner)return;
       if(ret.error)throw ret.error;
-      rows=ret.data||[];if(showNotice)notice='履歴を更新しました。';render();
+      rows=ret.data||[];historyCursor=rows.length===100?rows.at(-1):null;if(showNotice)notice='履歴を更新しました。';render();
     } catch {if(n===rev){msg('履歴の取得に失敗しました。時間を置いて再読み込みしてください。');}}
   }
   async function setAccount(next) {
-    const n=++rev;user=next||null;isMember=false;rows=[];busy=false;notice='';draft={};retrySave=null;libraryFilter='all';openingGuide=null;
+    const n=++rev;user=next||null;isMember=false;rows=[];historyCursor=null;historyMonth='';historyOpen=false;loadingHistory=false;deletingPeriod=false;periodNotice='';busy=false;notice='';draft={};retrySave=null;libraryFilter='all';openingGuide=null;
     if(!user){mode='guest';render();return;}
     mode='starting';render();
     try {
@@ -273,7 +896,7 @@
     if(Object.entries(fields).some(([k,v])=>v.length>LIMIT[k])){msg('入力が長すぎます。短くして再試行してください。');return;}
     const n=rev, owner=user?.id, targetMode=mode;
     if(targetMode!=='guest'&&!(targetMode==='cloud'&&isMember&&owner))return;
-    const record={id:retrySave||makeId(),quest_id:quest.id,quest_title:quest.title,week_start:quest.week,...fields,...counts};
+    const record={id:retrySave||makeId(),quest_id:quest.id,quest_title:'自由記録',week_start:quest.week,...fields,...counts};
     retrySave=record.id;busy=true;submit.disabled=true;submit.textContent='保存中…';msg('');
     try {
       if(targetMode==='guest') {
@@ -285,7 +908,7 @@
           const check=await client.from('aq_reflections').select('id').eq('id',record.id).eq('user_id',owner).maybeSingle();
           if(n!==rev)return;if(check.error||!check.data)throw new Error('Unconfirmed duplicate');
         } else if(ret.error)throw ret.error;
-        if(ret.data)rows=[ret.data,...rows.filter(x=>x.id!==ret.data.id)].slice(0,100);
+        if(ret.data)rows=[ret.data,...rows.filter(x=>x.id!==ret.data.id)].slice();
       }
       if(n!==rev)return;
       draft={};retrySave=null;writeCounts(Object.fromEntries(countKeys.map(k=>[k,0])));notice=targetMode==='guest'?'このブラウザに保存しました。':'非公開の記録として保存しました。';
