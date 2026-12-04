@@ -123,3 +123,30 @@ header .aq-brand-line img{width:53px;height:53px;flex:0 0 53px}
 .aq-home-shortcuts button{font-size:.8rem;padding-inline:3px}
 .aq-editorial .aq-entry button{margin-right:6px;margin-top:6px}
 .aq-editorial form button{margin-right:8px}
+
+/* Homepage: one feature, one primary action, then tools on demand. */
+#aq-journal.aq-home{display:grid;gap:26px;max-width:690px;margin:22px auto 0;padding:0 clamp(4px,1.9vw,18px);border:0;background:none;box-shadow:none}
+.aq-home .aq-news-card{padding:clamp(20px,5vw,36px);background:#1a1e25;border:1px solid #333c4a;border-radius:18px;box-shadow:none;overflow-wrap:anywhere}
+.aq-home .aq-news-card .aq-home-eyebrow{font-size:.88rem;letter-spacing:.04em;color:#b8ccff;margin:0 0 14px;font-weight:750}
+.aq-home .aq-editorial-tag{background:none;color:#c0c8d5;padding:0;margin:0 0 6px;font-size:.8rem}
+.aq-home .aq-news-card .aq-editorial-title{font-size:clamp(1.31rem,5.5vw,1.92rem);line-height:1.39;margin:0;text-wrap:pretty}
+.aq-home .aq-home-lead{color:#e0e3e9;font-size:.95rem;margin:14px 0 0;line-height:1.75}
+.aq-home .aq-home-member-note{color:#c0c8d5;font-size:.8rem;margin:10px 0 0}
+.aq-home .aq-home-read{margin-top:10px}
+.aq-home .aq-home-read summary{display:list-item;color:#c4d5fc;cursor:pointer;font-size:.9rem;min-height:44px;padding-block:10px}
+.aq-home .aq-home-read button{white-space:normal;margin-top:8px}
+.aq-home .aq-home-shortcuts{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0}
+.aq-home .aq-home-shortcuts .aq-home-main-action{min-height:52px;font-size:1rem;border-radius:12px;font-weight:750;padding-inline:14px}
+.aq-home .aq-home-secondary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.aq-home .aq-home-secondary button{background:transparent;color:#d5def4;font-size:.9rem;min-height:44px;padding:6px 10px;white-space:normal;border:1px solid #383f4c;border-radius:10px}
+.aq-home-disclosure{border-block:1px solid #343b46}
+.aq-home-disclosure>summary{cursor:pointer;min-height:50px;padding:12px 5px;color:#eef1f8;font-weight:680;font-size:.94rem}
+.aq-home-disclosure-body{padding:0 0 12px;display:grid;gap:8px}
+.aq-home-disclosure-body .aq-guide-box{margin:0}
+.aq-home #aq-previous>h3{margin:0 0 5px;font-size:1rem}
+.aq-home-footer{display:grid;gap:1px}
+.aq-home-footer>.aq-guide-box{padding:2px 5px;margin:0;background:transparent;border:0;box-shadow:none}
+.aq-home-footer>.aq-guide-box>summary{min-height:44px;display:list-item;cursor:pointer;color:#c6cedb;font-size:.87rem;padding-block:10px}
+.aq-home-footer>.aq-guide-box[open]{padding-bottom:14px}
+.aq-home :is(button,summary):focus-visible{outline:2px solid #b9ceff;outline-offset:3px}
+@media(max-width:420px){#aq-journal.aq-home{margin-top:16px;gap:22px}}

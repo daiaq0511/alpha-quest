@@ -560,17 +560,30 @@
     const area=element('div',undefined,'aq-editorial');
     const hero=element('section',undefined,'aq-news-card');hero.id='aq-today-feature';
     const guide=element('details',undefined,'aq-guide-box aq-previous-detail');guide.append(element('summary','過去の記事を見る'));
-    const archive=element('div');guide.append(archive);area.append(hero,guide);
+    const links=element('div',undefined,'aq-home-footer');
+    const archive=element('div');guide.append(archive);area.append(hero);links.append(guide);
     const n=rev,owner=user?.id,member=mode==='cloud'&&isMember;
     const cols='id,category,title,body,topic,published_at,owner_id,created_at';
     const state={items:[],featured:null,extra:null,loaded:false,admin:false,busy:false};
     const active=()=>n===rev;
     const updateHero=(article,isSample=false)=>{
-      hero.replaceChildren(element('p','TODAY IN AQ','aq-editorial-kicker'),element('h2','今日のAQ'));
+      const wasOpen=hero.querySelector('.aq-home-read')?.open;
+      hero.replaceChildren(element('h2','今日のAQ','aq-home-eyebrow'));
       hero.append(element('p',isSample?'サンプル':(aqEditorialCategories[article.category]||'AQ')+' ・ '+dateLabel(article.published_at),'aq-editorial-tag'));
-      hero.append(element('h3',article.title,'aq-editorial-title'),element('p',article.body,'aq-note'));
-      if(offerTopic&&article.topic)hero.append(btn('今日のお題に入れる',()=>offerTopic(article.topic),true));
-      if(isSample&&!member)hero.append(element('p','運営の記事はAQの会員がログインして読めます。','muted'));
+      hero.append(element('h3',article.title,'aq-editorial-title'));
+      const body=article.body.trim();
+      const lead=body.split(/\n\s*\n/)[0];
+      const showLead=lead.length<=108;
+      if(showLead&&lead)hero.append(element('p',lead,'aq-home-lead'));
+      const remaining=showLead?body.slice(lead.length).trim():body;
+      if(remaining||(offerTopic&&article.topic)){
+        const read=element('details',undefined,'aq-home-read');read.open=Boolean(wasOpen);
+        read.append(element('summary',remaining?'記事を読む':'この記事のお題を見る'));
+        if(remaining)read.append(element('p',remaining,'aq-note'));
+        if(offerTopic&&article.topic)read.append(btn('今日のお題に入れる',()=>offerTopic(article.topic)));
+        hero.append(read);
+      }
+      if(isSample&&!member)hero.append(element('p','会員向け記事はログインして読めます。','aq-home-member-note'));
     };
     const list=()=>client.from('aq_news_posts');
     const renderArchive=()=>{
@@ -638,7 +651,7 @@
       const save=element('button','下書きを保存','primary');save.type='submit';
       const cancel=btn('新しい記事を書く',()=>resetEditor(null));
       resetEditor=a=>{edit=a||null;f.reset();if(a)fields.forEach((c,i)=>c.value=a[keys[i]]||'');save.textContent=a?.published_at?'公開中の記事を更新':edit?'下書きを更新':'下書きを保存';};
-      f.append(save,cancel,status);editorList=element('div');editor.append(f,editorList);area.append(editor);
+      f.append(save,cancel,status);editorList=element('div');editor.append(f,editorList);links.insertBefore(editor,links.lastElementChild===guide?null:links.lastElementChild);
       f.addEventListener('submit',async e=>{
         e.preventDefault();if(!active()||state.busy)return;
         const [category,title,body,topic]=fields.map(x=>x.value.trim());if(!title||!body)return;
@@ -667,7 +680,7 @@
         state.loaded=true;state.admin=Boolean(!adm.error&&adm.data);renderArchive();if(state.admin)showEditor();
       }catch{if(active())archive.replaceChildren(element('p','記事を読み込めませんでした。ページを開き直してください。','muted'));}
     })();
-    return area;
+    return {area,links};
   }
   function renderJournalSection(onHome=false) {
     const s=element('section',undefined,'card aq-journal');s.id='aq-journal';s.tabIndex=-1;
@@ -675,11 +688,13 @@
     if(onHome) {
       s.classList.add('aq-home');
       const topicFold=element('details',undefined,'aq-guide-box aq-previous-detail');topicFold.append(element('summary','自分の今日のお題'));
+      const personal=element('details',undefined,'aq-home-disclosure');personal.append(element('summary','お題・記録を見返す'));
+      const personalContent=element('div',undefined,'aq-home-disclosure-body');personal.append(personalContent);
       const topicBox=counterScope()?renderDailyTopic():null;
       const topicFeedback=element('p',undefined,'muted');topicFeedback.setAttribute('role','status');
       if(topicBox)topicFold.append(topicFeedback,topicBox);
       const offerTopic=topicBox?(text)=>{
-        topicFold.open=true;
+        personal.open=true;topicFold.open=true;
         const inputs=[...topicBox.querySelectorAll('input')];const save=topicBox.querySelector('button');
         if(save.disabled){topicFeedback.textContent='お題の読み込みが終わってから、もう一度押してください。';return;}
         const input=inputs.find(i=>!i.value.trim());
@@ -688,15 +703,19 @@
         else {input.value=text.slice(0,80);input.focus();topicFeedback.textContent='空いていた行に入れました。「お題を保存」で確定できます。';}
         topicFold.scrollIntoView({block:'center'});
       }:null;
-      s.append(buildAqEditorial(offerTopic));
+      const {area:editorial,links}=buildAqEditorial(offerTopic);
       const shortcuts=element('section',undefined,'aq-home-shortcuts');
-      shortcuts.append(btn('カウントを開く',()=>goSection('counter'),true),btn('記録・振り返りへ',linkToJournal),btn('ゴール設定を見る',()=>goSection('goals')));
-      s.append(shortcuts);if(topicBox)s.append(topicFold);
+      shortcuts.setAttribute('aria-label','活動のショートカット');
+      const primary=btn('カウントを開く',()=>goSection('counter'),true);primary.classList.add('aq-home-main-action');
+      const secondary=element('div',undefined,'aq-home-secondary');
+      secondary.append(btn('振り返りを書く',linkToJournal),btn('ゴール設定',()=>goSection('goals')));
+      shortcuts.append(primary,secondary);
+      s.append(editorial,shortcuts);if(topicBox)personalContent.append(topicFold);
       if(counterScope()){
         const entries=mode==='cloud'?rows:readDeviceRows();
         const latest=entries.find(r=>Number.isFinite(+new Date(r.created_at)));
         const previous=element('section',undefined,'aq-guide-box');previous.id='aq-previous';
-        previous.append(element('h3','前回の振り返り'),element('p','日付をタップすると、最後に保存した記録が開きます。','muted'));
+        previous.append(element('h3','前回の振り返り'));
         if(latest){
           const details=element('details',undefined,'aq-previous-detail');
           details.append(element('summary',dateLabel(latest.created_at)));
@@ -708,7 +727,7 @@
           details.append(btn('記録の履歴を見る',()=>{linkToJournal();document.getElementById('aq-journal-history')?.scrollIntoView({block:'start'});}));
           previous.append(details);
         }else previous.append(element('p','記録を保存すると、ここで見返せます。','muted'));
-        s.append(previous,renderPastHistory(entries));
+        personalContent.append(previous,renderPastHistory(entries));
       }
       const guide=element('details',undefined,'aq-guide-box aq-previous-detail');
       guide.append(element('summary','初めての人へ：使い方とルール'),
@@ -717,7 +736,8 @@
         element('p','個人の記録は他の会員に表示されません。教材は資料室からいつでも読めます。','muted'),
         btn('資料室を開く',()=>goSection('library')));
       const weekly=element('details',undefined,'aq-guide-box aq-previous-detail');weekly.append(element('summary','今週の課題'),renderPersonalQuest(q));
-      s.append(weekly,guide);
+      personalContent.append(weekly);
+      links.append(guide);s.append(personal,links);
       return s;
     }
     s.append(element('h3','今日のクエスト記録'));authBox(s);
