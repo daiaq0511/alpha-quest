@@ -1,0 +1,33 @@
+.aq-journal label {font-size: .95rem;font-weight: 600}
+.aq-journal textarea {min-height: 68px;resize: vertical;line-height:1.5}
+.aq-journal button {min-height: 44px;white-space: normal}
+.aq-journal button:disabled {opacity:.55;cursor:default}
+.aq-journal button:focus-visible,.aq-journal textarea:focus-visible,.aq-journal input:focus-visible {outline:2px solid #8fc4ff;outline-offset:3px}
+.aq-journal h3 {margin-top:0}
+.aq-journal .aq-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.aq-journal .aq-history {margin-top:14px}
+.aq-journal .aq-entry {border-top:1px solid #405577;padding:12px 0}
+.aq-journal .aq-note {white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0 .8rem}
+.aq-journal [role=status] {min-height:1.2em;color:#aed7ff}
+.aq-journal .aq-count {font-size:.85rem;color:#abc1da}
+.aq-journal .aq-divider {border:0;border-top:1px solid #405577;margin:14px 0}
+.aq-counter {padding:8px 0 14px}
+.aq-counter-heading {font-weight:650;margin:.25rem 0 .5rem}
+.aq-counter-row {display:grid;grid-template-columns:minmax(0,1fr) 48px 56px 48px;align-items:center;gap:6px;padding:5px 0;border-top:1px solid #354d70}
+.aq-tally {text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+@media (max-width:360px){.aq-counter-row{grid-template-columns:minmax(0,1fr) 44px 44px 44px}}
+.aq-journal textarea {font-size:16px}
+
+.aq-guide-box{margin-top:16px;padding:14px;border:1px solid #55759c;border-radius:12px;background:#12243d}
+.aq-guide-box h3{margin-top:0}
+.aq-guide-box button{min-height:44px;max-width:100%;white-space:normal;text-align:left}
+.aq-guide-card{padding:12px 0;border-top:1px solid #416087;scroll-margin-top:78px}
+.aq-guide-card summary{cursor:pointer;min-height:44px;align-content:center}
+
+.aq-counter-name{min-width:0;overflow-wrap:anywhere}
+.aq-counter-help{margin:.25rem 0 .5rem}
+.aq-counter-help summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;color:#b9dbff}
+.aq-counter-help dl{margin:.25rem 0;padding:.6rem .75rem;background:#0e1d31;border-radius:8px}
+.aq-counter-help dt{font-weight:650}
+.aq-counter-help dd{margin:0 0 .65rem}
+.aq-counter-help dd:last-child{margin-bottom:0}
