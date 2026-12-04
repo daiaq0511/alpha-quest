@@ -150,3 +150,6 @@ header .aq-brand-line img{width:53px;height:53px;flex:0 0 53px}
 .aq-home-footer>.aq-guide-box[open]{padding-bottom:14px}
 .aq-home :is(button,summary):focus-visible{outline:2px solid #b9ceff;outline-offset:3px}
 @media(max-width:420px){#aq-journal.aq-home{margin-top:16px;gap:22px}}
+
+/* Keep a touch hold on a stepper from selecting its label or showing a callout. */
+.aq-counter-grid .aq-repeat-control{touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

@@ -65,6 +65,48 @@
   function element(tag, text, className) {const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;}
   function btn(label, cb, primary=false) {const b=element('button',label,primary?'primary':'');b.type='button';b.addEventListener('click',cb);return b;}
   function linkToJournal() { tab='reflection';render();const el=document.getElementById('aq-journal');el?.scrollIntoView({block:'start'});el?.focus({preventScroll:true}); }
+  function repeatableCountButton(label,change,primary=false) {
+    let suppressClick=false,active=null;
+    const b=btn(label,e=>{
+      if(e.detail!==0&&suppressClick){suppressClick=false;return;}
+      change();
+    },primary);
+    b.classList.add('aq-repeat-control');
+    b.addEventListener('contextmenu',e=>e.preventDefault());
+    b.addEventListener('pointerdown',e=>{
+      if(b.disabled||e.button!==0||e.isPrimary===false||active)return;
+      suppressClick=false;
+      const id=e.pointerId,scope=counterScope(),startX=e.clientX,startY=e.clientY;
+      const listeners=new AbortController(),signal=listeners.signal;
+      const stop=()=>{
+        if(active!==stop)return;
+        active=null;clearTimeout(timer);listeners.abort();
+        if(b.hasPointerCapture?.(id))b.releasePointerCapture(id);
+      };
+      const tick=()=>{
+        if(!b.isConnected||counterScope()!==scope||b.disabled){stop();return;}
+        suppressClick=true;
+        change();
+        if(b.disabled)stop();
+        else timer=setTimeout(tick,90);
+      };
+      active=stop;
+      let timer=setTimeout(tick,380);
+      const finish=event=>{if(event.pointerId===id)stop();};
+      const cancel=event=>{if(event.pointerId===id){suppressClick=true;stop();}};
+      document.addEventListener('pointerup',finish,{capture:true,signal});
+      document.addEventListener('pointercancel',cancel,{capture:true,signal});
+      document.addEventListener('pointermove',event=>{
+        if(event.pointerId===id&&Math.hypot(event.clientX-startX,event.clientY-startY)>24)cancel(event);
+      },{capture:true,signal});
+      b.addEventListener('lostpointercapture',cancel,{signal});
+      window.addEventListener('blur',stop,{signal});
+      window.addEventListener('pagehide',stop,{signal});
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();},{signal});
+      try{b.setPointerCapture?.(id);}catch{}
+    });
+    return b;
+  }
   function buildCounter() {
     const block=element('div',undefined,'aq-counter');
     const cells={};
@@ -80,7 +122,7 @@
     }
     function edited(){undo=null;restore.hidden=true;reset.disabled=busy||!Object.values(countState()).some(Boolean);feedback.textContent='';}
     const controls=element('div',undefined,'aq-count-bar-actions');controls.append(reset,restore);bar.append(element('h2','カウント','aq-counter-heading'));
-    block.append(bar,element('p','数字をタップすると直接入力できます。','muted'));
+    block.append(bar,element('p','＋・−は長押しで連続入力。数字をタップすると直接入力できます。','muted'));
     const help=element('details',undefined,'aq-counter-help');
     const summary=element('summary','？ 項目の意味');help.append(summary);
     const definitions=document.createElement('dl');
@@ -98,7 +140,7 @@
       n.dataset.aqTally=k;n.value=String(countState()[k]);n.disabled=busy;n.setAttribute('aria-label',label+'：現在の件数（直接入力）');
 
       const change=delta=>{if(busy)return;const values=countState();values[k]=Math.min(999,Math.max(0,values[k]+delta));writeCounts(values);retrySave=null;n.value=String(values[k]);minus.disabled=values[k]===0;plus.disabled=values[k]===999;edited();};
-      const minus=btn('−',()=>change(-1)),plus=btn('＋',()=>change(1),true);minus.setAttribute('aria-label',label+'を1減らす');plus.setAttribute('aria-label',label+'を1増やす');
+      const minus=repeatableCountButton('−',()=>change(-1)),plus=repeatableCountButton('＋',()=>change(1),true);minus.setAttribute('aria-label',label+'を1減らす');plus.setAttribute('aria-label',label+'を1増やす');
       n.addEventListener('focus',()=>n.select());
       n.addEventListener('input',()=>{
         const values=countState();if(busy){n.value=String(values[k]);return;}
