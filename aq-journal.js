@@ -719,10 +719,39 @@
           const older=await list().select(cols).eq('id',state.featured).maybeSingle();if(older.data?.published_at)state.extra=older.data;
         }
         if(!active())return;
-        state.loaded=true;state.admin=Boolean(!adm.error&&adm.data);renderArchive();if(state.admin)showEditor();
+        state.loaded=true;state.admin=Boolean(!adm.error&&adm.data);renderArchive();if(state.admin){showEditor();links.append(renderMemberInvite(active));}
       }catch{if(active())archive.replaceChildren(element('p','記事を読み込めませんでした。ページを開き直してください。','muted'));}
     })();
     return {area,links};
+  }
+  function renderMemberInvite(active) {
+    const section=element('details',undefined,'aq-guide-box aq-previous-detail');
+    section.append(element('summary','運営用：会員を招待'));
+    const form=element('form');
+    const label=element('label','招待する人のGoogleアカウント');
+    const email=element('input');
+    email.type='email';email.required=true;email.maxLength=254;email.id='aq-invite-email';
+    email.autocomplete='off';email.autocapitalize='none';email.spellcheck=false;
+    label.htmlFor=email.id;
+    const submit=element('button','招待を登録','primary');submit.type='submit';
+    const status=element('p',undefined,'muted');status.setAttribute('role','status');
+    form.append(element('p','先に登録しておくと、相手は同じアドレスでGoogleログインした初回から会員機能を使えます。招待メールは送信しません。','muted'),label,email,submit,status);
+    form.addEventListener('submit',async e=>{
+      e.preventDefault();if(!active()||submit.disabled||!form.reportValidity())return;
+      const value=email.value.trim().toLowerCase();
+      if(!confirm(value+' をAQ会員として登録しますか？'))return;
+      submit.disabled=true;email.disabled=true;status.textContent='登録中…';
+      try{
+        const {data,error}=await client.rpc('aq_invite_member',{invite_email:value});
+        if(error||data!==true)throw Error();
+        if(active()){email.value='';status.textContent='登録できました。相手には同じGoogleアカウントでログインするよう伝えてください。';}
+      }catch{
+        if(active())status.textContent='登録を確認できませんでした。運営アカウントでログインしているか確認して、もう一度お試しください。';
+      }finally{
+        if(active()){submit.disabled=false;email.disabled=false;}
+      }
+    });
+    section.append(form);return section;
   }
   function renderJournalSection(onHome=false) {
     const s=element('section',undefined,'card aq-journal');s.id='aq-journal';s.tabIndex=-1;

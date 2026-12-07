@@ -1,4 +1,4 @@
-const CACHE='aq-pwa-v10-counter-hold';
+const CACHE='aq-pwa-v11-member-invite';
 const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-32.png','./icon-180.png','./icon-192.png','./icon-512.png','./assets/aq-logo.png','./aq-journal.css','./aq-polish.css','./aq-config.js','./aq-journal.js','./aq-supabase-2.89.0.js'];
 const allow=new Set(ASSETS.map(x=>new URL(x,self.registration.scope).pathname));
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
