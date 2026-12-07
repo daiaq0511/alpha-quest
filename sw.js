@@ -1,5 +1,5 @@
-const CACHE='aq-pwa-v11-member-invite';
-const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-32.png','./icon-180.png','./icon-192.png','./icon-512.png','./assets/aq-logo.png','./aq-journal.css','./aq-polish.css','./aq-config.js','./aq-journal.js','./aq-supabase-2.89.0.js'];
+const CACHE='aq-pwa-v12-aq-mark';
+const ASSETS=['./','./index.html','./manifest.webmanifest','./aq-mark-32.png','./aq-mark-180.png','./aq-mark-192.png','./aq-mark-512.png','./aq-mark.svg','./aq-journal.css','./aq-polish.css','./aq-config.js','./aq-journal.js','./aq-supabase-2.89.0.js'];
 const allow=new Set(ASSETS.map(x=>new URL(x,self.registration.scope).pathname));
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('aq-pwa-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
