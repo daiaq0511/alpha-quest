@@ -219,12 +219,34 @@
     if(!raw)return '';
     try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}
   }
+  const resourceFileTypes={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'};
+  const resourceFileLimit=3*1024*1024;
+  function readResourceFile(file){
+    const name=file.name.trim().replace(/[\\/\u0000-\u001f\u007f]/g,'_');
+    const type=resourceFileTypes[name.split('.').pop().toLowerCase()];
+    if(!type||name.length>120||file.size<8||file.size>resourceFileLimit)
+      return Promise.reject(Error('PDF・PNG・JPEG・WebP（3MBまで、ファイル名120文字以内）を選んでください。'));
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(Error('ファイルを読み込めませんでした。'));
+      reader.onload=()=>{
+        const data=String(reader.result||'').split(',')[1]||'';
+        const h=atob(data.slice(0,16));
+        const match=type==='application/pdf'?h.startsWith('%PDF-'):
+          type==='image/png'?h.startsWith('\x89PNG\r\n\x1a\n'):
+          type==='image/jpeg'?h.startsWith('\xff\xd8\xff'):h.startsWith('RIFF')&&h.slice(8,12)==='WEBP';
+        if(!match){reject(Error('ファイルの形式を確認できませんでした。別のファイルを選んでください。'));return;}
+        resolve({file_name:name,file_type:type,file_data:data});
+      };
+      reader.readAsDataURL(file);
+    });
+  }
   function resourceShelves(root,shared){
     const personal=element('section',undefined,'aq-guide-box');personal.id='aq-personal-library';
     personal.append(element('h3','自分の資料'),element('p','自分で見つけたリンクや、学んだことを分類して保存できます。他のメンバーには表示されません。','muted'));
     root.append(personal);
     const cloud=mode==='cloud',n=rev,owner=user?.id,localKey=GUEST+'_resources_v1';
-    const cols='id,owner_id,scope,category,title,url,notes';
+    const cols='id,owner_id,scope,category,title,url,notes'+(cloud?',file_name,file_type':'');
     const privateList=element('div'), sharedList=element('div');shared.append(sharedList);personal.append(privateList);
     const screenStatus=element('p',cloud?'資料を読み込み中…':'','muted');screenStatus.setAttribute('role','status');personal.append(screenStatus);
     const state={busy:false,items:[],admin:false,expandedEdit:null};
@@ -247,8 +269,18 @@
         if(i===3){field.maxLength=2000;field.rows=3;}
         f.append(name,field);return field;
       });
+      const fileField=document.createElement('input');fileField.type='file';fileField.id='aq-resource-'+scope+'-attachment';
+      fileField.accept='.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp';
+      const fileLabel=element('label','ファイルを添付（任意）');fileLabel.htmlFor=fileField.id;
+      const fileCurrent=element('p',undefined,'muted');fileCurrent.hidden=true;
+      const removeWrap=element('label','添付を外す');removeWrap.hidden=true;
+      const remove=document.createElement('input');remove.type='checkbox';remove.style.width='auto';removeWrap.prepend(remove);
+      if(cloud)f.append(fileLabel,fileField,element('p','PDF・PNG・JPEG・WebP（各資料につき1ファイル、3MBまで）。','muted'),fileCurrent,removeWrap);
+      else f.append(element('p','ファイル添付はAQ会員のGoogleアカウントで利用できます。','muted'));
       const b=element('button','保存','primary');b.type='submit';
-      const cancel=btn('編集をやめる',()=>{editId=null;f.reset();b.textContent='保存';cancel.hidden=true;toggle.open=false;});
+      let previousFile='';
+      const clearFile=()=>{fileField.value='';remove.checked=false;previousFile='';fileCurrent.hidden=true;removeWrap.hidden=true;};
+      const cancel=btn('編集をやめる',()=>{editId=null;f.reset();clearFile();b.textContent='保存';cancel.hidden=true;toggle.open=false;});
       cancel.hidden=true;
       const info=element('p',undefined,'muted');info.setAttribute('role','status');
       f.append(element('p',scope==='shared'?'保存すると、AQ会員が閲覧できます。':'実名や第三者の連絡先は書かないようにしましょう。','muted'),b,cancel,info);toggle.append(f);parent.append(toggle);
@@ -257,11 +289,18 @@
         e.preventDefault();if(!active()||state.busy)return;
         const [category,title,raw,notes]=controls.map(x=>x.value.trim());
         const url=safeResourceUrl(raw);
-        if(!title||url===null||(!url&&!notes)){info.textContent='タイトルと、HTTPSのリンクまたはメモを入力してください。';return;}
-        if(scope==='shared'&&!confirm('この教材をAQ会員に公開します。続けますか？'))return;
+        const file=cloud?fileField.files[0]:null;
+        if(!title||url===null||(!url&&!notes&&!file&&(!previousFile||remove.checked))){
+          info.textContent=cloud?'タイトルと、ファイル・HTTPSのリンク・メモのいずれかを入力してください。':'タイトルと、HTTPSのリンクまたはメモを入力してください。';return;
+        }
+        if(scope==='shared'&&!confirm('添付を含め、この教材をAQ会員に公開します。続けますか？'))return;
         const values={category,title,url,notes}, id=editId||makeId();
-        state.busy=true;b.disabled=true;
+        state.busy=true;b.disabled=true;fileField.disabled=true;remove.disabled=true;cancel.disabled=true;
+        info.textContent='保存中…';
         try{
+          if(file)Object.assign(values,await readResourceFile(file));
+          else if(cloud&&remove.checked)Object.assign(values,{file_name:null,file_type:null,file_data:null});
+          if(!active())return;
           let rec={id,scope,...values};
           if(cloud){
             const r=editId?await client.from('aq_library_resources').update(values).eq('owner_id',owner).eq('id',id).select(cols).single():
@@ -269,11 +308,16 @@
             if(r.error||!r.data)throw Error('Resource not saved');rec=r.data;
           }
           const next=[rec,...state.items.filter(x=>x.id!==id)]; if(!cloud)localStorage.setItem(localKey,JSON.stringify(next));
-          if(active()){state.items=next;editId=null;f.reset();b.textContent='保存';cancel.hidden=true;info.textContent='資料を保存しました。';draw();}
-        }catch{if(active())info.textContent='保存を確認できませんでした。入力は残っています。';}
-        finally{if(active()){state.busy=false;b.disabled=false;}}
+          if(active()){state.items=next;editId=null;f.reset();clearFile();b.textContent='保存';cancel.hidden=true;info.textContent='資料を保存しました。';draw();}
+        }catch(err){if(active())info.textContent=(err.message?.startsWith('PDF・')||err.message?.startsWith('ファイル'))?err.message:'保存を確認できませんでした。入力は残っています。';}
+        finally{if(active()){state.busy=false;b.disabled=false;fileField.disabled=false;remove.disabled=false;cancel.disabled=false;}}
       });
-      return r=>{editId=r.id;ids.forEach((k,i)=>controls[i].value=r[k]||'');b.textContent='変更を保存';cancel.hidden=false;toggle.open=true;controls[1].focus();};
+      return r=>{
+        if(state.busy)return;
+        clearFile();editId=r.id;ids.forEach((k,i)=>controls[i].value=r[k]||'');
+        if(cloud&&r.file_name){previousFile=r.file_name;fileCurrent.textContent='添付済み：'+previousFile;fileCurrent.hidden=false;removeWrap.hidden=false;}
+        b.textContent='変更を保存';cancel.hidden=false;toggle.open=true;controls[1].focus();
+      };
     }
     let editPrivate=null,editShared=null;
     function draw(){
@@ -287,6 +331,23 @@
           if(r.notes)d.append(element('p',r.notes,'aq-note'));
           const url=safeResourceUrl(r.url);
           if(url){const link=element('a','資料を開く');link.href=url;link.target='_blank';link.rel='noopener noreferrer';d.append(link);}
+          if(cloud&&r.file_name){
+            const actions=element('div',undefined,'aq-actions');const result=element('span',undefined,'muted');result.setAttribute('role','status');
+            const open=btn('添付をダウンロード',async()=>{
+              if(open.disabled)return;open.disabled=true;result.textContent='準備中…';
+              try{
+                const {data,error}=await client.from('aq_library_resources').select('file_name,file_type,file_data').eq('id',r.id).single();
+                if(error||!data?.file_data||!Object.values(resourceFileTypes).includes(data.file_type))throw Error();
+                if(!active())return;
+                const bytes=Uint8Array.from(atob(data.file_data),c=>c.charCodeAt(0));
+                const obj=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+                const a=element('a');a.href=obj;a.download=data.file_name;d.append(a);a.click();a.remove();
+                setTimeout(()=>URL.revokeObjectURL(obj),30000);result.textContent='';
+              }catch{if(active())result.textContent='添付を取得できませんでした。';}
+              finally{if(active())open.disabled=false;}
+            });
+            actions.append(open,result);d.append(element('p',r.file_name,'muted'),actions);
+          }
           if(edit&&belongs(r))d.append(btn('編集',()=>edit(r)));
           list.append(d);
         }

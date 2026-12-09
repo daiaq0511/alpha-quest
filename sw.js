@@ -1,4 +1,4 @@
-const CACHE='aq-pwa-v12-aq-mark';
+const CACHE='aq-pwa-v13-library-files';
 const ASSETS=['./','./index.html','./manifest.webmanifest','./aq-mark-32.png','./aq-mark-180.png','./aq-mark-192.png','./aq-mark-512.png','./aq-mark.svg','./aq-journal.css','./aq-polish.css','./aq-config.js','./aq-journal.js','./aq-supabase-2.89.0.js'];
 const allow=new Set(ASSETS.map(x=>new URL(x,self.registration.scope).pathname));
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
